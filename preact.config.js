@@ -18,6 +18,14 @@ export default function (config, env, helpers) {
 	htmlWebpackPlugin.plugin.options.preload = false;
 	htmlWebpackPlugin.plugin.options.favicon = false;
 
+	// Origin that serves the output iframe (preview/). It must differ from the
+	// app's origin so user code can't reach the app. Override at build time.
+	const definePlugin = helpers.getPluginsByName(config, 'DefinePlugin')[0];
+	definePlugin.plugin.definitions['process.env.PREACT_APP_PREVIEW_HOST'] =
+		JSON.stringify(
+			process.env.PREACT_APP_PREVIEW_HOST || 'https://code-preview.ericrose.dev'
+		);
+
 	// Required for lingui-macros
 	// let { rule } = helpers.getLoadersByName(config, 'babel-loader')[0];
 	// let babelConfig = rule.options;

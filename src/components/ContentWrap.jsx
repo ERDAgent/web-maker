@@ -30,7 +30,7 @@ const minCodeWrapSize = 33;
 
 const PREVIEW_FRAME_HOST = window.location.href.includes('localhost')
 	? 'http://localhost:7888'
-	: `https://wbmakr.com`;
+	: process.env.PREACT_APP_PREVIEW_HOST;
 
 let cachedSandboxAttribute = '';
 

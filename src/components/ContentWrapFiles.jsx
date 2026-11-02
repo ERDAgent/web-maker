@@ -32,7 +32,7 @@ import { getAllAssets, LOCAL_ASSET_PREFIX } from '../localAssetService.js';
 const minCodeWrapSize = 33;
 const PREVIEW_FRAME_HOST = window.DEBUG
 	? 'http://localhost:7888'
-	: `https://wbmakr.com`;
+	: process.env.PREACT_APP_PREVIEW_HOST;
 
 /* global htmlCodeEl
  */
