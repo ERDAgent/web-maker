@@ -11,7 +11,6 @@ import { Footer } from './Footer.jsx';
 import SavedItemPane from './SavedItemPane.jsx';
 import AddLibrary from './AddLibrary.jsx';
 import Modal from './Modal.jsx';
-import Login from './Login.jsx';
 import { computeHtml, computeCss, computeJs } from '../computes';
 import {
 	log,
@@ -23,8 +22,7 @@ import {
 	getCompleteHtml,
 	getFilenameFromUrl,
 	prettify,
-	sanitizeSplitSizes,
-	persistAuthUserLocally
+	sanitizeSplitSizes
 } from '../utils';
 import {
 	linearizeFiles,
@@ -45,10 +43,6 @@ import { isLightTheme } from '../editorThemes';
 import { trackEvent } from '../analytics';
 import { deferred } from '../deferred';
 import { alertsService } from '../notifications';
-import { auth } from '../firebaseInit';
-import { onAuthStateChanged } from 'firebase/auth/web-extension';
-import { Profile } from './Profile';
-import { authh } from '../auth';
 import { SupportDeveloperModal } from './SupportDeveloperModal';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import { takeScreenshot } from '../takeScreenshot';
@@ -74,13 +68,16 @@ import { commandPaletteService } from '../commandPaletteService';
 import { I18nProvider } from '@lingui/react';
 import { Assets } from './Assets.jsx';
 import { LocalStorageKeys } from '../constants.js';
+import {
+	account,
+	initAccount,
+	getInvite,
+	logout,
+	getCollabUrl
+} from '../account';
+import { syncService } from '../syncService';
+import { Account, LoginForm, InviteForm } from './Account.jsx';
 import { Share } from './Share.jsx';
-import { Pro } from './Pro.jsx';
-import { HStack, VStack } from './Stack.jsx';
-import { ProBadge } from './ProBadge.jsx';
-import { Text } from './Text.jsx';
-import { ProOnAppModal } from './ProOnAppModal.js';
-import { FeedbackBoard } from './FeedbackBoard.jsx';
 import MultiplayerModal from './MultiplayerModal.jsx';
 import {
 	createSession,
@@ -100,6 +97,18 @@ const UNSAVED_WARNING_COUNT = 15;
 const version = '7.4.1';
 
 // Read forced settings as query parameters
+// One-time invite or password-reset link: /create/#invite=TOKEN. It is in the
+// fragment so that it never reaches server logs. Read it before the router
+// rewrites the url, and take it out of the address bar straight away.
+const inviteToken = (window.location.hash.match(/^#invite=([\w-]+)$/) || [])[1];
+if (inviteToken) {
+	window.history.replaceState(
+		{},
+		'',
+		window.location.pathname + window.location.search
+	);
+}
+
 window.forcedSettings = {};
 window.codeHtml = '';
 window.codeCss = '';
@@ -161,13 +170,10 @@ function customRoute(path) {
 	// we don't /create redirections on extension since SPA paths don't work there.
 	if (window.IS_EXTENSION) return;
 
-	// And also for logged out users, since it will send them to /create/ID and refreshing
-	// that will try to find that creation in their database, which doesn't exist. LOgged out
-	// users anyways can't do anything with the urls.
-	// Exception is /create. this is needed because a logged out user can visit a /create/ID
-	// of some other user and then create a new item...at which point they shud come back
-	// to /create
-	if (!window.user && path !== '/create') return;
+	// Creations are only stored in this browser, so there are no shareable
+	// /create/ID urls to route to. /create is still needed to get back to a
+	// blank path after opening a /create/ID url.
+	if (path !== '/create') return;
 	else {
 		route(path);
 	}
@@ -177,24 +183,12 @@ export default class App extends Component {
 	constructor() {
 		super();
 		this.AUTO_SAVE_INTERVAL = 15000; // 15 seconds
-		const savedUser = (() => {
-			const user = window.localStorage.getItem('user');
-			try {
-				if (user) {
-					return JSON.parse(user);
-				}
-			} catch (e) {
-				return null;
-			}
-		})();
 		this.modalDefaultStates = {
 			isModalOpen: false,
 			isAddLibraryModalOpen: false,
 			isSettingsModalOpen: false,
 			isHelpModalOpen: false,
 			isNotificationsModalOpen: false,
-			isLoginModalOpen: false,
-			isProfileModalOpen: false,
 			isSupportDeveloperModalOpen: false,
 			isKeyboardShortcutsModalOpen: false,
 			isAskToImportModalOpen: false,
@@ -204,11 +198,9 @@ export default class App extends Component {
 			isCommandPaletteOpen: false,
 			isAssetsOpen: false,
 			isShareModalOpen: false,
-			isProModalOpen: false,
-			isFilesLimitModalOpen: false,
-			isProOnAppModalOpen: false,
-			isFeedbackModalOpen: false,
-			isMultiplayerModalOpen: false
+			isMultiplayerModalOpen: false,
+			isAccountModalOpen: false,
+			isLoginModalOpen: false
 		};
 		this.state = {
 			isSavedItemPaneOpen: false,
@@ -224,11 +216,16 @@ export default class App extends Component {
 			catalogs: {},
 			collections: {},
 			activeCollectionId: null,
-			user: savedUser,
 			// Multiplayer state
 			multiplayerSession: null,
 			multiplayerParticipants: [],
-			multiplayerConnectionStatus: 'disconnected'
+			multiplayerConnectionStatus: 'disconnected',
+			// Account server state (see ../account.js). Stays "not available"
+			// when this install has no account server.
+			account: { available: false, collab: false, user: null },
+			sync: { status: 'off', error: null, lastSyncedAt: null },
+			// Set while someone is using a one-time invite/reset link.
+			invite: null
 		};
 		this.defaultSettings = {
 			preserveLastCode: true,
@@ -261,80 +258,6 @@ export default class App extends Component {
 		};
 		this.prefs = {};
 
-		if (savedUser) {
-			window.user = savedUser;
-		}
-
-		onAuthStateChanged(auth, authUser => {
-			const isInitialAuthEvent = !this.hasReceivedAuthEvent;
-			this.hasReceivedAuthEvent = true;
-			this.setState({ isLoginModalOpen: false });
-			if (authUser) {
-				log('You are -> ', authUser);
-				if (!isInitialAuthEvent) {
-					alertsService.add('You are now logged in!');
-				}
-
-				let newUser = {
-					uid: authUser.uid,
-					photoURL: authUser.photoURL
-				};
-				// port some keys from localstorage user to new auth user
-				const keysToPort = ['isPro', 'displayName', 'settings'];
-				keysToPort.forEach(key => {
-					if (this.state.user && this.state.user[key] !== undefined) {
-						newUser[key] = this.state.user[key];
-					}
-				});
-				// storing actual firebase user object for accessing functions like updateProfile
-				newUser.firebaseUser = authUser;
-
-				this.setState({ user: newUser });
-
-				window.user = newUser;
-				// window.localStorage.setItem('user', authUser);
-
-				if (!window.localStorage[LocalStorageKeys.ASKED_TO_IMPORT_CREATIONS]) {
-					this.fetchItems(false, true).then(items => {
-						if (!items.length) {
-							return;
-						}
-						this.oldSavedItems = items;
-						this.oldSavedCreationsCount = items.length;
-						this.setState({
-							isAskToImportModalOpen: true
-						});
-						trackEvent('ui', 'askToImportModalSeen');
-					});
-				}
-
-				window.db.getUser(authUser.uid).then(customUser => {
-					if (customUser) {
-						const prefs = { ...this.state.prefs };
-						Object.assign(prefs, customUser.settings);
-
-						// spreading authUser doesn't work below anymore because the required properties are
-						// not enumerable anymore
-						newUser = {
-							...newUser,
-							isPro: false,
-							...customUser
-						};
-						window.user = newUser;
-						this.setState({ user: newUser, prefs }, this.updateSetting);
-						if (customUser.collections) {
-							this.setState({ collections: customUser.collections });
-						}
-					}
-					persistAuthUserLocally(newUser);
-				});
-			} else {
-				// User is signed out.
-				this.setState({ user: undefined });
-				delete window.user;
-			}
-			this.updateProfileUi();
-		});
 	}
 	componentWillMount() {
 		var lastCode;
@@ -398,12 +321,6 @@ export default class App extends Component {
 				this.createNewItem();
 			}
 			Object.assign(this.state.prefs, result);
-			// If a logged-in user is cached locally, apply their settings
-			// immediately to avoid a flash of the wrong theme while waiting
-			// for the async Firestore user fetch.
-			if (this.state.user && this.state.user.settings) {
-				Object.assign(this.state.prefs, this.state.user.settings);
-			}
 			this.setState({ prefs: { ...this.state.prefs } }, this.updateSetting);
 		});
 
@@ -472,17 +389,6 @@ export default class App extends Component {
 			}
 
 			return { unsavedEditCount: newCount };
-		});
-	}
-
-	updateProfileUi() {
-		this.setState(prevState => {
-			if (prevState.user) {
-				document.body.classList.add('is-logged-in');
-			} else {
-				document.body.classList.remove('is-logged-in');
-			}
-			return null;
 		});
 	}
 
@@ -1016,11 +922,143 @@ export default class App extends Component {
 		}
 
 		// Check for multiplayer room ID in URL
+		initAccount().then(() => this.accountReadyHandler());
+	}
+
+	// ============ Account & sync ============
+
+	accountReadyHandler() {
+		this.setState({ account: { ...account } });
+
+		// Opened through a one-time invite or password-reset link.
+		if (inviteToken && account.available) {
+			getInvite(inviteToken)
+				.then(info =>
+					this.setState({
+						invite: { ...info, token: inviteToken },
+						isOnboardModalOpen: false
+					})
+				)
+				.catch(e => alertsService.add(e.message));
+		}
+
+		if (account.user) {
+			this.startSync();
+		}
+
+		// Check for multiplayer room ID in URL
 		const roomId = getRoomIdFromUrl();
-		if (roomId) {
+		if (roomId && getCollabUrl()) {
 			// Delay joining until editor is ready
 			setTimeout(() => this.joinMultiplayerSession(roomId), 1000);
+		} else if (roomId && account.available && account.collab) {
+			alertsService.add('Log in to join this collab session.');
 		}
+	}
+
+	async startSync() {
+		// Sync merges this browser's creations into the signed-in account. If
+		// they were synced with someone else's account before, ask first.
+		const ownerId = syncService.getOwnerId();
+		if (ownerId && ownerId !== account.user.id) {
+			const hasItems = Object.keys(await itemService.getUserItemIds()).length;
+			if (
+				hasItems &&
+				!confirm(
+					'This browser holds creations from a different account. Logging in will add them to your account too.\n\nContinue?'
+				)
+			) {
+				await logout().catch(() => {});
+				this.setState({ account: { ...account } });
+				return;
+			}
+		}
+		syncService.start(account.user, {
+			onStatus: () =>
+				this.setState({
+					sync: {
+						status: syncService.status,
+						error: syncService.error,
+						lastSyncedAt: syncService.lastSyncedAt
+					}
+				}),
+			onChange: report => this.syncChangeHandler(report),
+			onAuthLost: () => {
+				account.user = null;
+				this.setState({ account: { ...account }, isAccountModalOpen: false });
+				alertsService.add('You have been logged out. Log in again to sync.');
+			}
+		});
+	}
+
+	/**
+	 * Called after a sync changed something in this browser's storage.
+	 */
+	syncChangeHandler(report) {
+		// Refresh the saved creations list if it has been loaded.
+		if (this.state.savedItems) {
+			this.fetchItems(true);
+			this.fetchCollections();
+		}
+		const currentId = this.state.currentItem.id;
+		const conflict = report.conflicts.find(c => c.id === currentId);
+		report.conflicts.forEach(c => {
+			alertsService.add(
+				`A creation was changed on another device. Your version is kept as "${c.title}".`
+			);
+		});
+		if (conflict) {
+			// What is open in the editor is the local version, which now lives
+			// on as the copy.
+			this.setState({
+				currentItem: {
+					...this.state.currentItem,
+					id: conflict.copyId,
+					title: conflict.title
+				}
+			});
+		} else if (
+			currentId &&
+			report.changed.includes(currentId) &&
+			!this.state.unsavedEditCount &&
+			!this.state.multiplayerSession
+		) {
+			itemService.getItem(currentId).then(item => {
+				if (!item || this.state.currentItem.id !== currentId) return;
+				this.setCurrentItem(item).then(() => this.refreshEditor());
+				alertsService.add('This creation was updated from another device.');
+			});
+		}
+	}
+
+	loginBtnClickHandler() {
+		this.setState({ isLoginModalOpen: true });
+	}
+
+	/**
+	 * Called once a login or an invite link has signed someone in.
+	 */
+	signedInHandler() {
+		this.setState({
+			account: { ...account },
+			isLoginModalOpen: false,
+			invite: null
+		});
+		alertsService.add(`Logged in as ${account.user.login}.`);
+		this.startSync();
+	}
+
+	async logoutBtnClickHandler() {
+		try {
+			await logout();
+		} catch (e) {
+			alertsService.add('Could not log out. Check your connection.');
+			return;
+		}
+		syncService.stop();
+		if (this.state.multiplayerSession) this.leaveMultiplayerSession();
+		this.setState({ account: { ...account }, isAccountModalOpen: false });
+		alertsService.add('Logged out. Your creations stay in this browser.');
 	}
 
 	// ============ Multiplayer Methods ============
@@ -1358,13 +1396,7 @@ export default class App extends Component {
 			if (key === 'code') {
 				return;
 			}
-			if (window.user && !navigator.onLine) {
-				alertsService.add(
-					'Item saved locally. Will save to account when you are online.'
-				);
-			} else {
-				alertsService.add('Item saved.');
-			}
+			alertsService.add('Item saved.');
 			this.setState({ unsavedEditCount: 0 });
 		}
 
@@ -1375,33 +1407,8 @@ export default class App extends Component {
 
 	// Save current item to storage
 	saveItem() {
-		if (
-			!window.user &&
-			!window.localStorage[LocalStorageKeys.LOGIN_AND_SAVE_MESSAGE_SEEN]
-		) {
-			const answer = confirm(
-				'Saving without signing in will save your work only on this machine and this browser. If you want it to be secure & available anywhere, please login in your account and then save.\n\nDo you still want to continue saving locally?'
-			);
-			window.localStorage[LocalStorageKeys.LOGIN_AND_SAVE_MESSAGE_SEEN] = true;
-			if (!answer) {
-				trackEvent('ui', LocalStorageKeys.LOGIN_AND_SAVE_MESSAGE_SEEN, 'login');
-				this.closeAllOverlays();
-				this.setState({ isLoginModalOpen: true });
-				return;
-			}
-			trackEvent('ui', LocalStorageKeys.LOGIN_AND_SAVE_MESSAGE_SEEN, 'local');
-		}
 		var isNewItem = !this.state.currentItem.id;
 		this.state.currentItem.id = this.state.currentItem.id || generateRandomId();
-		if (
-			this.state.currentItem.createdBy &&
-			this.state.currentItem.createdBy !== this.state.user.uid
-		) {
-			alertsService.add(
-				'You cannot save this item as it was created by someone else. Fork it to save it as your own.'
-			);
-			return;
-		}
 		this.setState({
 			isSaving: true
 		});
@@ -1496,13 +1503,6 @@ export default class App extends Component {
 				alertsService.add('Setting saved');
 			});
 
-			if (window.user) {
-				db.updateUserSetting(window.user.uid, settingName, value)
-					.then(arg => {
-						log(`Setting "${settingName}" saved`, arg);
-					})
-					.catch(error => log(error));
-			}
 			trackEvent('ui', 'updatePref-' + settingName, prefs[settingName]);
 		}
 
@@ -1536,29 +1536,6 @@ export default class App extends Component {
 		if (this.isAutoSavingEnabled && this.state.unsavedEditCount) {
 			this.saveItem();
 		}
-	}
-
-	loginBtnClickHandler() {
-		this.setState({ isLoginModalOpen: true });
-	}
-	profileBtnClickHandler() {
-		this.setState({ isProfileModalOpen: true });
-	}
-
-	logout() {
-		if (this.state.unsavedEditCount) {
-			var shouldDiscard = confirm(
-				'You have unsaved changes. Do you still want to logout?'
-			);
-			if (!shouldDiscard) {
-				return;
-			}
-		}
-		trackEvent('fn', 'loggedOut');
-		authh.logout();
-		this.setState({ isProfileModalOpen: false });
-		this.createNewItem();
-		alertsService.add('Log out successfull');
 	}
 
 	itemClickHandler(item) {
@@ -1602,7 +1579,7 @@ export default class App extends Component {
 	}
 	shareBtnClickHandler() {
 		trackEvent('ui', 'shareBtnClick');
-		if (!window.user || this.state.currentItem.id) {
+		if (this.state.currentItem.id) {
 			this.setState({ isShareModalOpen: true });
 		} else {
 			alertsService.add('Please save your creation before sharing.');
@@ -1623,15 +1600,6 @@ export default class App extends Component {
 		}
 		trackEvent('ui', 'notificationButtonClick', version);
 		return false;
-	}
-	proBtnClickHandler() {
-		if (this.state.user?.isPro) {
-			this.setState({ isProfileModalOpen: true });
-			trackEvent('ui', 'manageProBtnClick');
-		} else {
-			this.setState({ isProModalOpen: true });
-			trackEvent('ui', 'proBtnClick');
-		}
 	}
 	codepenBtnClickHandler(e) {
 		if (this.state.currentItem.cssMode === CssModes.ACSS) {
@@ -2002,64 +1970,17 @@ export default class App extends Component {
 		this.setState({ isCreateNewModalOpen: false });
 	}
 	blankFileTemplateSelectHandler() {
-		const create = () => {
-			this.createNewItem(true);
-			this.setState({ isCreateNewModalOpen: false });
-		};
-		if (this.state.user?.isPro) {
-			create();
-			return;
-		}
-		itemService.getCountOfFileModeItems().then(count => {
-			if (count < 2) {
-				create();
-			} else {
-				trackEvent('ui', 'FileModeCreationLimitMessageSeen');
-				// this.closeAllOverlays();
-				this.setState({ isFilesLimitModalOpen: true });
-				// return alert(
-				// 	'"Files mode" is currently in beta and is limited to only 2 creations per user. You have already made 2 creations in Files mode.\n\nNote: You can choose to delete old ones to create new.'
-				// );
-			}
-		});
+		this.createNewItem(true);
+		this.setState({ isCreateNewModalOpen: false });
 	}
 
 	templateSelectHandler(template, isFileMode) {
-		const create = () => {
-			fetch(
-				`templates/template-${isFileMode ? 'files-' : ''}${template.id}.json`
-			)
-				.then(res => res.json())
-				.then(json => {
-					this.forkItem(json);
-				});
-			this.setState({ isCreateNewModalOpen: false });
-		};
-
-		if (isFileMode) {
-			if (this.state.user?.isPro) {
-				create();
-				return;
-			}
-
-			itemService.getCountOfFileModeItems().then(count => {
-				if (count < 2) {
-					create();
-				} else {
-					trackEvent('ui', 'FileModeCreationLimitMessageSeen');
-					this.setState({ isFilesLimitModalOpen: true });
-				}
+		fetch(`templates/template-${isFileMode ? 'files-' : ''}${template.id}.json`)
+			.then(res => res.json())
+			.then(json => {
+				this.forkItem(json);
 			});
-		} else {
-			fetch(
-				`templates/template-${isFileMode ? 'files-' : ''}${template.id}.json`
-			)
-				.then(res => res.json())
-				.then(json => {
-					this.forkItem(json);
-				});
-			this.setState({ isCreateNewModalOpen: false });
-		}
+		this.setState({ isCreateNewModalOpen: false });
 	}
 	importGithubRepoSelectHandler(repoUrl) {
 		importGithubRepo(repoUrl).then(files => {
@@ -2150,9 +2071,6 @@ export default class App extends Component {
 		if (this.state.currentItem && this.state.currentItem.files) {
 			classes.push('is-file-mode');
 		}
-		if (this.state.user?.isPro) {
-			classes.push('is-pro');
-		}
 		return classes.join(' ');
 	}
 
@@ -2201,8 +2119,6 @@ export default class App extends Component {
 							openBtnHandler={this.openBtnClickHandler.bind(this)}
 							newBtnHandler={this.newBtnClickHandler.bind(this)}
 							saveBtnHandler={this.saveBtnClickHandler.bind(this)}
-							loginBtnHandler={this.loginBtnClickHandler.bind(this)}
-							profileBtnHandler={this.profileBtnClickHandler.bind(this)}
 							addLibraryBtnHandler={this.openAddLibrary.bind(this)}
 							assetsBtnHandler={this.assetsBtnClickHandler.bind(this)}
 							shareBtnHandler={this.shareBtnClickHandler.bind(this)}
@@ -2211,7 +2127,6 @@ export default class App extends Component {
 							isSaving={this.state.isSaving}
 							currentItem={this.state.currentItem}
 							titleInputBlurHandler={this.titleInputBlurHandler.bind(this)}
-							user={this.state.user}
 							isAutoPreviewOn={this.state.prefs.autoPreview}
 							unsavedEditCount={this.state.unsavedEditCount}
 							isFileMode={
@@ -2227,7 +2142,12 @@ export default class App extends Component {
 							}
 							onMultiplayerBtnClick={this.openMultiplayerModal.bind(this)}
 							onMultiplayerModalOpen={this.openMultiplayerModal.bind(this)}
-							onProModalOpen={() => this.setState({ isProModalOpen: true })}
+							account={this.state.account}
+							syncStatus={this.state.sync.status}
+							loginBtnHandler={this.loginBtnClickHandler.bind(this)}
+							accountBtnHandler={() =>
+								this.setState({ isAccountModalOpen: true })
+							}
 						/>
 						{this.state.currentItem && this.state.currentItem.files ? (
 							<ContentWrapFiles
@@ -2264,7 +2184,6 @@ export default class App extends Component {
 
 						<Footer
 							prefs={this.state.prefs}
-							user={this.state.user}
 							layoutBtnClickHandler={this.layoutBtnClickHandler.bind(this)}
 							helpBtnClickHandler={() =>
 								this.setState({ isHelpModalOpen: true })
@@ -2291,12 +2210,8 @@ export default class App extends Component {
 							onJs13KDownloadBtnClick={this.js13KDownloadBtnClickHandler.bind(
 								this
 							)}
-							proBtnClickHandler={this.proBtnClickHandler.bind(this)}
 							hasUnseenChangelog={this.state.hasUnseenChangelog}
 							codeSize={this.state.codeSize}
-							onFeedbackBtnClick={() =>
-								this.setState({ isFeedbackModalOpen: true })
-							}
 						/>
 					</div>
 					<SavedItemPane
@@ -2359,52 +2274,18 @@ export default class App extends Component {
 						/>
 					</Modal>
 					<Modal
-						show={this.state.isProfileModalOpen}
-						closeHandler={() => this.setState({ isProfileModalOpen: false })}
-					>
-						<Profile
-							user={this.state.user}
-							logoutBtnHandler={this.logout.bind(this)}
-						/>
-					</Modal>
-					<Modal
 						show={this.state.isAssetsOpen}
 						closeHandler={() => this.setState({ isAssetsOpen: false })}
 						extraClasses="modal--assets"
 					>
-						<Assets
-							onProBtnClick={() => {
-								this.setState({ isAssetsOpen: false });
-								this.proBtnClickHandler();
-							}}
-							onLoginBtnClick={() => {
-								this.closeAllOverlays();
-								this.loginBtnClickHandler();
-							}}
-						/>
+						<Assets />
 					</Modal>
 					<Modal
 						show={this.state.isShareModalOpen}
 						closeHandler={() => this.setState({ isShareModalOpen: false })}
 					>
 						<Share
-							user={this.state.user}
 							item={this.state.currentItem}
-							onVisibilityChange={visibility => {
-								const item = {
-									...this.state.currentItem,
-									isPublic: visibility
-								};
-								this.setState({ currentItem: item });
-							}}
-							onLoginBtnClick={() => {
-								this.closeAllOverlays();
-								this.loginBtnClickHandler();
-							}}
-							onProBtnClick={() => {
-								this.closeAllOverlays();
-								this.proBtnClickHandler();
-							}}
 							onGistExported={({ gistId, gistUrl }) => {
 								this.setState(
 									{
@@ -2420,31 +2301,34 @@ export default class App extends Component {
 						/>
 					</Modal>
 					<Modal
-						show={this.state.isProModalOpen}
-						closeHandler={() => this.setState({ isProModalOpen: false })}
-						extraClasses="pro-modal"
+						show={this.state.isAccountModalOpen}
+						closeHandler={() => this.setState({ isAccountModalOpen: false })}
 					>
-						<Pro
-							user={this.state.user}
-							onLoginClick={() => {
-								this.closeAllOverlays();
-								this.loginBtnClickHandler();
-							}}
-							onBuyFromExtensionClick={() => {
-								this.closeAllOverlays();
-								this.setState({ isProOnAppModalOpen: true });
-							}}
+						<Account
+							user={this.state.account.user}
+							sync={this.state.sync}
+							onSyncNow={() => syncService.schedule(0)}
+							onLogout={this.logoutBtnClickHandler.bind(this)}
 						/>
 					</Modal>
-					{/* Login modal is intentionally kept here after assets & share modal because 
-					they trigger this modal and if order isn't maintainer, the modal overlay doesn't
-					show properly */}
 					<Modal
-						extraClasses="login-modal"
 						show={this.state.isLoginModalOpen}
 						closeHandler={() => this.setState({ isLoginModalOpen: false })}
 					>
-						<Login />
+						{this.state.isLoginModalOpen && (
+							<LoginForm onSignedIn={this.signedInHandler.bind(this)} />
+						)}
+					</Modal>
+					<Modal
+						show={!!this.state.invite}
+						closeHandler={() => this.setState({ invite: null })}
+					>
+						{this.state.invite && (
+							<InviteForm
+								invite={this.state.invite}
+								onSignedIn={this.signedInHandler.bind(this)}
+							/>
+						)}
 					</Modal>
 					<HelpModal
 						show={this.state.isHelpModalOpen}
@@ -2478,12 +2362,6 @@ export default class App extends Component {
 					<OnboardingModal
 						show={this.state.isOnboardModalOpen}
 						closeHandler={() => this.setState({ isOnboardModalOpen: false })}
-						onProClick={() =>
-							this.setState({
-								isOnboardModalOpen: false,
-								isProModalOpen: true
-							})
-						}
 					/>
 					<Js13KModal
 						show={this.state.isJs13KModalOpen}
@@ -2500,21 +2378,6 @@ export default class App extends Component {
 						onImportGithubRepoSelect={this.importGithubRepoSelectHandler.bind(
 							this
 						)}
-						onProModalOpen={() =>
-							this.setState({
-								isCreateNewModalOpen: false,
-								isProModalOpen: true
-							})
-						}
-					/>
-					<ProOnAppModal
-						show={this.state.isProOnAppModalOpen}
-						closeHandler={() => this.setState({ isProOnAppModalOpen: false })}
-					/>
-					<FeedbackBoard
-						isOpen={this.state.isFeedbackModalOpen}
-						onClose={() => this.setState({ isFeedbackModalOpen: false })}
-						user={this.state.user}
 					/>
 					<MultiplayerModal
 						show={this.state.isMultiplayerModalOpen}
@@ -2527,46 +2390,6 @@ export default class App extends Component {
 						onStartSession={this.startMultiplayerSession.bind(this)}
 						onLeaveSession={this.leaveMultiplayerSession.bind(this)}
 					/>
-					<Modal
-						extraClasses=""
-						show={this.state.isFilesLimitModalOpen}
-						closeHandler={() => this.setState({ isFilesLimitModalOpen: false })}
-					>
-						<VStack align="stretch" gap={2}>
-							<Text tag="h2" size="4" weight="700">
-								Free plan limit reached
-							</Text>
-							<Text tag="p">
-								You have used your quota of 2 'Files mode' creations in the Free
-								plan. Upgrade to <ProBadge /> for unlimited Files mode
-								creations, cloud assets, multiplayer collab and more.
-							</Text>
-							<HStack gap={1} justify="flex-end">
-								<button
-									type="button"
-									className="btn"
-									onClick={() =>
-										this.setState({ isFilesLimitModalOpen: false })
-									}
-								>
-									Not now
-								</button>
-								<button
-									type="button"
-									className="btn btn--pro"
-									onClick={() => {
-										trackEvent('ui', 'filesLimitUpgradeClick');
-										this.setState({
-											isFilesLimitModalOpen: false,
-											isProModalOpen: true
-										});
-									}}
-								>
-									Upgrade to PRO
-								</button>
-							</HStack>
-						</VStack>
-					</Modal>
 					<CommandPalette
 						show={this.state.isCommandPaletteOpen}
 						files={linearizeFiles(this.state.currentItem.files || [])}

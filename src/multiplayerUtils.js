@@ -80,12 +80,13 @@ const ROOM_ID_CHARS =
  * @param {number} length - Length of the room ID (default: 8)
  * @returns {string} Random alphanumeric room ID
  */
-export function generateRoomId(length = 8) {
+export function generateRoomId(length = 20) {
+	// The room id is what lets someone into a session, so it has to be
+	// unguessable: use the browser's cryptographic random source.
+	const bytes = window.crypto.getRandomValues(new Uint8Array(length));
 	let result = '';
 	for (let i = 0; i < length; i++) {
-		result += ROOM_ID_CHARS.charAt(
-			Math.floor(Math.random() * ROOM_ID_CHARS.length)
-		);
+		result += ROOM_ID_CHARS.charAt(bytes[i] % ROOM_ID_CHARS.length);
 	}
 	return result;
 }

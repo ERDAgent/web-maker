@@ -31,6 +31,8 @@ const minCodeWrapSize = 33;
 const PREVIEW_FRAME_HOST = window.location.href.includes('localhost')
 	? 'http://localhost:7888'
 	: process.env.PREACT_APP_PREVIEW_HOST;
+const PREVIEW_FRAME_ORIGIN = new URL(PREVIEW_FRAME_HOST, window.location.href)
+	.origin;
 
 let cachedSandboxAttribute = '';
 
@@ -96,6 +98,15 @@ export default class ContentWrap extends Component {
 
 		// Listen for logs from preview frame
 		window.addEventListener('message', e => {
+			// Only the preview (or the detached preview window, which is on
+			// this origin) may write to the console pane.
+			if (
+				!window.IS_EXTENSION &&
+				e.origin !== PREVIEW_FRAME_ORIGIN &&
+				e.origin !== window.location.origin
+			) {
+				return;
+			}
 			if (e.data && e.data.logs) {
 				this.onMessageFromConsole(...e.data.logs);
 			}

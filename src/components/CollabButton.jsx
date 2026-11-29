@@ -7,18 +7,16 @@ import { I18n } from '@lingui/react';
  * CollabButton - Button for starting/viewing multiplayer collaboration sessions
  *
  * Shows different states:
- * - No session: "Collab" button (with Pro badge for non-pro users)
+ * - No session: "Collab" button
  * - Active session: Connection status, participant avatars, count
  * - Offline: Disabled button
  */
 export function CollabButton({
-	user,
 	multiplayerSession,
 	multiplayerParticipants = [],
 	multiplayerConnectionStatus,
 	onMultiplayerBtnClick,
-	onMultiplayerModalOpen,
-	onProModalOpen
+	onMultiplayerModalOpen
 }) {
 	const [isOnline, setIsOnline] = useState(navigator.onLine);
 
@@ -40,10 +38,8 @@ export function CollabButton({
 
 		if (multiplayerSession) {
 			onMultiplayerModalOpen();
-		} else if (user?.isPro) {
-			onMultiplayerBtnClick();
 		} else {
-			onProModalOpen();
+			onMultiplayerBtnClick();
 		}
 	};
 

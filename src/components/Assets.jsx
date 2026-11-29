@@ -1,21 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import {
-	deleteObject,
-	uploadBytesResumable,
-	ref,
-	listAll,
-	getDownloadURL
-} from 'firebase/storage';
-import { storage } from '../firebaseInit';
 import { HStack, Stack, VStack } from './Stack';
 import { copyToClipboard } from '../utils';
 import { Trans, t } from '@lingui/macro';
 import { I18n } from '@lingui/react';
-import { ProBadge } from './ProBadge';
-import { LoaderWithText } from './Loader';
 import { Text } from './Text';
 import { Icon } from './Icons';
-import Tabs, { TabPanel } from './Tabs';
 import {
 	getAllAssets,
 	addAsset,
@@ -360,165 +349,9 @@ const LocalAssets = ({ i18n }) => {
 	);
 };
 
-const CloudAssets = ({ i18n, onProBtnClick, onLoginBtnClick }) => {
-	const [files, setFiles] = useState([]);
-	const [isFetchingFiles, setIsFetchingFiles] = useState(false);
-	const [searchTerm, setSearchTerm] = useState('');
-	const [isUploading, setIsUploading] = useState(false);
-	const [listType, setListType] = useState('grid');
-	const copyUrl = useCopyUrl();
-
-	useEffect(() => {
-		if (window.user?.isPro) {
-			fetchFiles();
-		}
-	}, []);
-
-	const fetchFiles = () => {
-		setIsFetchingFiles(true);
-		listAll(ref(storage, `assets/${window.user?.uid}`))
-			.then(result => {
-				const filePromises = result.items.map(item => {
-					return getDownloadURL(item).then(url => ({
-						name: item.name,
-						url
-					}));
-				});
-				Promise.all(filePromises).then(files => {
-					files.forEach(f => (f.ext = getFileType(f.url)));
-					setFiles(files);
-					setIsFetchingFiles(false);
-				});
-			})
-			.catch(error => {
-				console.error('File fetch error:', error);
-				setIsFetchingFiles(false);
-			});
-	};
-
-	const uploadFile = useCallback(file => {
-		if (file.size > 1024 * 1024) {
-			alert('File size must be less than 1MB');
-			return;
-		}
-		setIsUploading(true);
-		const task = uploadBytesResumable(
-			ref(storage, `assets/${window.user?.uid}/${file.name}`),
-			file,
-			{ cacheControl: 'public, max-age=3600' }
-		);
-		task.on(
-			'state_changed',
-			() => {},
-			() => {
-				setIsUploading(false);
-				alertsService.add('⚠️ File upload failed');
-			},
-			() => {
-				alertsService.add('File uploaded successfully');
-				fetchFiles();
-				setIsUploading(false);
-			}
-		);
-	}, []);
-
-	const { isDropTarget, dragProps } = useDragDrop(uploadFile);
-
-	const handleInputChange = e => {
-		const file = e.target.files[0];
-		if (file) uploadFile(file);
-	};
-
-	const handleCopy = file => copyUrl(file.url);
-
-	const handleDelete = (file, index) => {
-		const answer = confirm(`Are you sure you want to delete "${file.name}"?`);
-		if (!answer) return;
-		deleteObject(ref(storage, file.url))
-			.then(() => {
-				alertsService.add('File deleted successfully');
-				setFiles(prev => prev.filter((_, i) => i !== index));
-			})
-			.catch(error => {
-				console.error('File delete error:', error);
-			});
-	};
-
-	const filteredFiles = searchTerm
-		? files.filter(f => f.name.toLowerCase().includes(searchTerm.toLowerCase()))
-		: files;
-
-	if (!window.user?.isPro) {
-		return (
-			<VStack align="stretch" gap={2}>
-				<p>
-					<Trans>Upload assets to the cloud for use across devices.</Trans>
-				</p>
-				<button
-					class="btn  btn--pro"
-					onClick={window.user ? onProBtnClick : onLoginBtnClick}
-				>
-					<HStack gap={1} fullWidth justify="center">
-						{window.user ? (
-							<Trans>Upgrade to PRO</Trans>
-						) : (
-							<Trans>Login & upgrade to PRO</Trans>
-						)}
-					</HStack>
-				</button>
-			</VStack>
-		);
-	}
-
-	return (
-		<div {...dragProps}>
-			<UploadBox
-				isDropTarget={isDropTarget}
-				isUploading={isUploading}
-				onFileChange={handleInputChange}
-				label={<Trans>Drop files or click here to upload</Trans>}
-				sizeHint={<Trans>Max 300KB per file</Trans>}
-			/>
-
-			{isFetchingFiles && (
-				<LoaderWithText>
-					<Trans>Fetching files...</Trans>
-				</LoaderWithText>
-			)}
-
-			{!isFetchingFiles && !files.length ? (
-				<Stack justify="center">
-					<Text align="center" appearance="secondary">
-						<Trans>No files uploaded yet</Trans>
-					</Text>
-				</Stack>
-			) : null}
-
-			{files.length > 0 && (
-				<VStack align="stretch" gap={1}>
-					<SearchAndViewToolbar
-						searchTerm={searchTerm}
-						onSearchChange={e => setSearchTerm(e.target.value)}
-						listType={listType}
-						setListType={setListType}
-						i18n={i18n}
-					/>
-					<FileGrid
-						files={filteredFiles}
-						listType={listType}
-						onCopy={handleCopy}
-						onDelete={handleDelete}
-						i18n={i18n}
-					/>
-				</VStack>
-			)}
-		</div>
-	);
-};
-
 // --- Main component ---
 
-const Assets = ({ onProBtnClick, onLoginBtnClick }) => {
+const Assets = () => {
 	return (
 		<I18n>
 			{({ i18n }) => (
@@ -527,25 +360,7 @@ const Assets = ({ onProBtnClick, onLoginBtnClick }) => {
 						<Trans>Assets</Trans>
 					</h1>
 
-					<Tabs>
-						<TabPanel label={i18n._(t`Local`)}>
-							<LocalAssets i18n={i18n} />
-						</TabPanel>
-						<TabPanel
-							label={
-								<HStack gap={2}>
-									<Trans>Cloud</Trans>
-									<ProBadge />
-								</HStack>
-							}
-						>
-							<CloudAssets
-								i18n={i18n}
-								onProBtnClick={onProBtnClick}
-								onLoginBtnClick={onLoginBtnClick}
-							/>
-						</TabPanel>
-					</Tabs>
+					<LocalAssets i18n={i18n} />
 				</div>
 			)}
 		</I18n>

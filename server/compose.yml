@@ -1,0 +1,16 @@
+# Web Maker account server. See README.md for the full setup.
+services:
+  webmaker-accounts:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      # Reachable only from this machine: Caddy is the way in.
+      - "127.0.0.1:8787:8787"
+    volumes:
+      # Must be writable by uid 1000 (the image's "node" user).
+      - ./data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m

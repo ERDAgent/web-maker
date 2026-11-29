@@ -9,7 +9,6 @@ import { Text } from './Text';
 import { UrlPill } from './UrlPill';
 import { alertsService } from '../notifications';
 import { trackEvent } from '../analytics';
-import { connectGithubForGist } from '../auth';
 import {
 	createGist,
 	updateGist,
@@ -75,33 +74,6 @@ function GistExportSectionInner({ item, onGistExported, i18n }) {
 			</VStack>
 		);
 	}
-
-	const handleConnect = async () => {
-		setErrorMsg('');
-		setIsBusy(true);
-		trackEvent('ui', 'gistConnectClick');
-		try {
-			const newToken = await alertsService.promise(connectGithubForGist(), {
-				loading: i18n._(t`Connecting to GitHub…`),
-				success: i18n._(t`GitHub connected`),
-				error: err =>
-					err && err.code === 'POPUP_CLOSED'
-						? i18n._(t`Cancelled`)
-						: (err && err.message) || i18n._(t`Could not connect to GitHub.`)
-			});
-			await setStoredGistToken(newToken);
-			setToken(newToken);
-		} catch (err) {
-			if (err && err.code !== 'POPUP_CLOSED') {
-				setErrorMsg(err.message || i18n._(t`Could not connect to GitHub.`));
-				trackEvent('fn', 'gistConnectFail', (err && err.code) || 'unknown');
-			} else if (err && err.code === 'POPUP_CLOSED') {
-				trackEvent('fn', 'gistConnectCancelled');
-			}
-		} finally {
-			setIsBusy(false);
-		}
-	};
 
 	const handleSaveToken = async () => {
 		const trimmed = tokenInput.trim();
@@ -311,27 +283,16 @@ function GistExportSectionInner({ item, onGistExported, i18n }) {
 					</Text>
 					<HStack gap={2}>
 						<Button
-							class={`btn btn--primary ${isBusy ? 'is-loading' : ''}`}
-							disabled={isBusy}
-							onClick={handleConnect}
-						>
-							<Trans>Connect GitHub</Trans>
-						</Button>
-					</HStack>
-					<Text class="gist-export__hint">
-						<Trans>Can't connect?</Trans>{' '}
-						<button
-							type="button"
-							class="gist-export__linkbtn"
+							class="btn btn--primary"
 							onClick={() => {
 								setTokenError('');
 								setShowTokenInput(true);
 								trackEvent('ui', 'gistPatToggleOpen');
 							}}
 						>
-							<Trans>Use a personal access token instead</Trans>
-						</button>
-					</Text>
+							<Trans>Connect with a personal access token</Trans>
+						</Button>
+					</HStack>
 				</VStack>
 			)}
 

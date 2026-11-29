@@ -1,12 +1,9 @@
 import { Button } from './common';
 import { Trans, t } from '@lingui/macro';
 import { I18n } from '@lingui/react';
-import { ProBadge } from './ProBadge';
 import { HStack } from './Stack';
 import { useEffect, useState } from 'preact/hooks';
 import { DropdownMenu } from './Dropdown';
-import { Attention } from './Attention';
-import { EthicalAds } from './EthicalAds';
 
 const JS13K = props => {
 	const [daysLeft, setDaysLeft] = useState(0);
@@ -126,23 +123,6 @@ export const Footer = props => {
 									<use xlinkHref="#keyboard-icon" />
 								</svg>
 							</Button>
-							<Attention interval={7000}>
-								<Button
-									onClick={props.onFeedbackBtnClick}
-									class="footer__link hint--top hint--rounded hide-on-mobile"
-									aria-label={i18n._(t`Feedback & Suggestions`)}
-								>
-									<svg
-										viewBox="0 0 24 24"
-										style={{
-											width: '20px',
-											height: '20px'
-										}}
-									>
-										<path d="M20,2H4A2,2 0 0,0 2,4V22L6,18H20A2,2 0 0,0 22,16V4A2,2 0 0,0 20,2M14,14H7V12H14M17,10H7V8H17" />
-									</svg>
-								</Button>
-							</Attention>
 							<a
 								class="footer__link  hint--rounded  hint--top-right"
 								aria-label={i18n._(t`Tweet about 'Web Maker'`)}
@@ -160,35 +140,6 @@ export const Footer = props => {
 									<use xlinkHref="#twitter-icon" />
 								</svg>
 							</a>
-							{props.user?.isPro ? (
-								<Button
-									onClick={props.proBtnClickHandler}
-									data-event-category="ui"
-									data-event-action="manageProFooterBtnClick"
-									class="footer__link  ml-1  hint--rounded  hint--top-right hide-on-mobile support-link"
-									aria-label={i18n._(t`Manage your PRO subscription`)}
-								>
-									<HStack gap={1}>
-										<Trans>Manage</Trans>
-										<ProBadge />
-									</HStack>
-								</Button>
-							) : (
-								<Button
-									onClick={props.proBtnClickHandler}
-									data-event-category="ui"
-									data-event-action="proFooterBtnClick"
-									class="footer__link  ml-1  hint--rounded  hint--top-right hide-on-mobile support-link"
-									aria-label={i18n._(
-										t`Upgrade to PRO and get some advanced superpowers!`
-									)}
-								>
-									<HStack gap={1}>
-										<Trans>Get</Trans>
-										<ProBadge />
-									</HStack>
-								</Button>
-							)}
 						</HStack>
 					</HStack>
 
@@ -407,10 +358,6 @@ export const Footer = props => {
 								<use xlinkHref="#settings-icon" />
 							</svg>
 						</Button>
-					</div>
-
-					<div class="footer__center-absolute">
-						<EthicalAds user={props.user} />
 					</div>
 				</div>
 			)}

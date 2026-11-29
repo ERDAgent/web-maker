@@ -976,10 +976,6 @@ body > #demo-frame {
 	z-index: var(--zindex-footer);
 	position: relative;
 
-	/* For Ethical ads to show */
-	padding-block: 11px;
-}
-.is-pro .footer {
 	padding-block: 5px;
 }
 

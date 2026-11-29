@@ -4,7 +4,7 @@
 
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
-import { COLLAB_SERVER_URL } from './constants';
+import { account, getCollabUrl } from './account';
 import {
 	generateRoomId,
 	generateUserIdentity,
@@ -12,6 +12,14 @@ import {
 	addRoomIdToUrl,
 	removeRoomIdFromUrl
 } from './multiplayerUtils';
+
+// Participants are signed-in users, so show who they are instead of a
+// random nickname.
+function collabIdentity() {
+	const identity = generateUserIdentity();
+	if (account.user) identity.name = account.user.name || account.user.login;
+	return identity;
+}
 
 /**
  * Creates a new multiplayer session as host.
@@ -42,10 +50,10 @@ export function createSession(initialContent = { html: '', css: '', js: '' }) {
 	}
 
 	// Connect to WebSocket server
-	const provider = new WebsocketProvider(COLLAB_SERVER_URL, roomId, ydoc);
+	const provider = new WebsocketProvider(getCollabUrl(), roomId, ydoc);
 
 	// Set up local user awareness
-	const userIdentity = generateUserIdentity();
+	const userIdentity = collabIdentity();
 	provider.awareness.setLocalStateField('user', userIdentity);
 
 	// Update URL with room ID
@@ -72,10 +80,10 @@ export function joinSession(roomId) {
 		const ydoc = new Y.Doc();
 
 		// Connect to WebSocket server
-		const provider = new WebsocketProvider(COLLAB_SERVER_URL, roomId, ydoc);
+		const provider = new WebsocketProvider(getCollabUrl(), roomId, ydoc);
 
 		// Set up local user awareness
-		const userIdentity = generateUserIdentity();
+		const userIdentity = collabIdentity();
 		provider.awareness.setLocalStateField('user', userIdentity);
 
 		// Wait for initial sync

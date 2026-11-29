@@ -1,8 +1,7 @@
 import { h } from 'preact';
 import { getHumanDate } from '../utils';
 import Modal from './Modal';
-import { HStack, Stack } from './Stack';
-import { Icon } from './Icons';
+import { HStack } from './Stack';
 import { DropdownMenu } from './Dropdown';
 
 export function ItemTile({
@@ -139,16 +138,6 @@ export function ItemTile({
 									</time>
 								</>
 							) : null}
-						</div>
-						<div>
-							<Stack gap={1} align="center">
-								<Icon
-									size="16"
-									color="currentColor"
-									name={item.isPublic ? 'eye' : 'eye-striked'}
-								/>
-								{item.isPublic ? 'Public' : ''}
-							</Stack>
 						</div>
 					</HStack>
 					{itemCollectionIds && itemCollectionIds.length > 0 && collections && (

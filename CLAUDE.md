@@ -45,8 +45,8 @@ Web-Maker is a blazing fast offline web playground that supports multiple prepro
 
 ### Key Services
 
-- **src/itemService.js** - Handles creation storage/retrieval (local & cloud)
-- **src/firebaseInit.js** + **src/auth.js** - Firebase authentication and user management
+- **src/itemService.js** + **src/collectionService.js** - Creation and collection storage, always in browser storage. This fork has no Pro plan, Firebase or Web Maker cloud
+- **src/account.js** + **src/syncService.js** - Optional invite-only accounts (username + password, created by one-time invite links) for this fork. The app probes `/api/config` on its own origin; if the account server (`server/`, see `server/README.md`) answers, Log in, background sync and Collab switch on. Sync is local-first with per-creation server revisions and conflict copies
 - **src/db.js** - Database abstraction layer for settings and local storage
 - **src/analytics.js** - Event tracking via GA; web app and extension use different GA configs
 - **src/notifications.js** - Alert system service
@@ -117,7 +117,7 @@ The changelog is in `src/components/Changelog.jsx`. Each version is a `<Notifica
 ## File Mode vs 3-Pane Mode
 
 - **3-Pane Mode**: Traditional HTML/CSS/JS editors side-by-side
-- **File Mode**: Full file system with folder structure, limited to 2 projects for free users, unlimited for PRO
+- **File Mode**: Full file system with folder structure (no project limit in this fork)
 
 ## Things to remember
 

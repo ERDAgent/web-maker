@@ -2,8 +2,6 @@ import { h } from 'preact';
 import { Trans } from '@lingui/macro';
 import Modal from './Modal.jsx';
 import { HStack, VStack } from './Stack.jsx';
-import { ProBadge } from './ProBadge';
-import { trackEvent } from '../analytics';
 
 function StepNumber({ n }) {
 	return <span class="om-step__num">{n}</span>;
@@ -58,12 +56,11 @@ export function OnboardingModal(props) {
 							</span>
 							<p class="om-step__body">
 								<Trans>
-									Visit <a>https://webmaker.app/create/</a> any time — it works
-									offline. Drag the bookmarklet onto your bookmark bar for
-									one-click access:
+									This page works offline once it has loaded. Drag the
+									bookmarklet onto your bookmark bar for one-click access:
 								</Trans>
 							</p>
-							<a class="bookmarklet" href="https://webmaker.app/create/">
+							<a class="bookmarklet" href={location.origin + location.pathname}>
 								<svg width="16" height="16" aria-hidden="true">
 									<use xlinkHref="#logo" />
 								</svg>
@@ -143,34 +140,7 @@ export function OnboardingModal(props) {
 					</Trans>
 				</p>
 
-				<VStack classes="om-pro" gap={1} align="flex-start">
-					<HStack gap={1} align="center">
-						<ProBadge />
-						<span class="om-pro__title">
-							<Trans>Want more super-powers?</Trans>
-						</span>
-					</HStack>
-					<p class="om-pro__body">
-						<Trans>
-							PRO unlocks unlimited public creations, unlimited Files mode
-							projects, cloud asset hosting and real-time multiplayer collab.
-						</Trans>
-					</p>
-				</VStack>
-
 				<HStack classes="om__actions" gap={1} justify="flex-end" align="center">
-					{props.onProClick && (
-						<button
-							type="button"
-							class="btn om__btn-secondary"
-							onClick={() => {
-								trackEvent('ui', 'onboardingProClick');
-								props.onProClick();
-							}}
-						>
-							<Trans>See PRO</Trans>
-						</button>
-					)}
 					<button
 						type="button"
 						class="btn btn--primary om__btn-primary"

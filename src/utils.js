@@ -733,17 +733,6 @@ export function showConfetti(time = 4) {
 }
 
 /**
- * Persists the firebase user with a subset of it's keys.
- * @param {object} user User object from firebase
- */
-export function persistAuthUserLocally(user) {
-	const keys = ['uid', 'displayName', 'photoURL', 'isPro', 'settings'];
-	const obj = {};
-	keys.map(key => (obj[key] = user[key]));
-	window.localStorage.setItem('user', JSON.stringify(obj));
-}
-
-/**
  * items is an object of  {itemId: item}. This fn changes all the keys to new item IDs
  * */
 export function refreshItemIds(items) {
